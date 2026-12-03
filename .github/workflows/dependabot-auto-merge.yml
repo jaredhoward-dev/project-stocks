@@ -13,12 +13,11 @@ name: Dependabot auto-merge
 #
 # Repository setting required: "Allow auto-merge" enabled on
 # Settings → General → Pull Requests. Without it `gh pr merge --auto`
-# returns an error and the workflow no-ops; PRs sit waiting for a
-# human like before, so worst case is degenerate, not destructive.
+# is refused; the job warns and passes, and PRs sit waiting for a
+# human, so worst case is degenerate, not destructive.
 #
-# CI gating: the squash merge waits on the `Test and typecheck` job
-# in `ci.yml` (and any other required checks configured in branch
-# protection) before landing. A red CI run keeps the PR queued
+# CI gating: the squash merge waits on the required checks configured
+# in branch protection before landing. A red CI run keeps the PR queued
 # indefinitely until either a human intervenes or the PR is closed.
 
 on:
@@ -74,4 +73,19 @@ jobs:
           # check turns green. If branch protection blocks the merge,
           # `--auto` queues it — a human can land it manually after
           # the protection is satisfied.
-          gh pr merge --auto --squash "$PR_URL"
+          # With "Allow auto-merge" off there is nothing to queue: warn
+          # and pass, leaving the PR for a human. Any other error still
+          # fails the job.
+          if ! out=$(gh pr merge --auto --squash "$PR_URL" 2>&1); then
+            printf '%s\n' "$out"
+            case "$out" in
+              *"Auto merge is not allowed for this repository"*)
+                echo "::warning::Auto-merge not queued: 'Allow auto-merge' is off in repo settings. Merge this PR by hand."
+                ;;
+              *)
+                exit 1
+                ;;
+            esac
+          else
+            printf '%s\n' "$out"
+          fi
